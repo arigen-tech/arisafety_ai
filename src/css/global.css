@@ -670,58 +670,256 @@ header {
 
     /* Notification */
     & .notification {
-        padding: 0;
+         position: relative;
+    margin-left: 15px;
+    padding: 0;
+    z-index: 1000;
+
+    &::before {
+        content: "";
+        position: absolute;
+        left: -15px;
+        top: 10%;
+        width: 1px;
+        height: 80%;
+        background-color: rgb(0 0 0 / 10%);
+    }
+
+    & > button {
         position: relative;
-        margin-left: 15px;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
 
-        &::before {
-            content: "";
-            position: absolute;
-            left: -15px;
-            top: 10%;
-            width: 1px;
-            height: 80%;
-            background-color: rgb(0 0 0 /0.10);
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+
+        color: #26364b;
+        cursor: pointer;
+
+        &:hover {
+            background: rgb(0 0 0 / 8%);
         }
 
-        & a {
-            position: relative;
-            width: 42px;
-            height: 42px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #26364b;
-            cursor: pointer;
-            border-radius: 30px;
+        &:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgb(23 105 170 / 15%);
+        }
+    }
 
-            &:hover {
-                background: rgb(0 0 0 /0.08);
-            }
+    & img {
+        width: 20px;
+        height: 20px;
+        display: block;
+    }
+
+    /* Unread count */
+    & .notificationBadge {
+        position: absolute;
+        top: 1px;
+        right: 1px;
+
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        border: 2px solid #fff;
+        border-radius: 999px;
+
+        background: #e53935;
+        color: #fff;
+
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+    }
+
+    /* Dropdown */
+    & .notificationPanel {
+        position: absolute;
+
+        top: 100%;
+        right: 0;
+
+        width: 360px;
+        max-width: calc(100vw - 30px);
+        max-height: 430px;
+
+        overflow: hidden;
+
+        background: #fff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+
+        box-shadow:
+            0 12px 35px rgb(0 0 0 / 18%);
+
+        z-index: 99999;
+
+        /* Prevent header flex styles affecting the panel */
+        display: block;
+    }
+
+    /* Header inside dropdown */
+    & .notificationPanelHeader {
+        min-height: 52px;
+        padding: 0 14px;
+
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+
+        border-bottom: 1px solid #e9ecef;
+        background: #fff;
+    }
+
+    & .notificationPanelHeader strong {
+        font-size: 15px;
+        font-weight: 700;
+        color: #26364b;
+    }
+
+    /* Refresh button */
+   & .notificationAutoRefresh {
+    font-size: 11px;
+    color: #667085;
+    font-weight: 500;
+    white-space: nowrap;
+}
+& .notificationHeaderControls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+& .notificationSoundButton {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+
+    font-size: 15px;
+    cursor: pointer;
+
+    &:hover {
+        background: rgb(23 105 170 / 8%);
+    }
+}
+    /* Notification list */
+    & .notificationList {
+        width: 100%;
+        max-height: 360px;
+
+        margin: 0;
+        padding: 0;
+
+        overflow-y: auto;
+
+        list-style: none;
+    }
+
+    & .notificationList li {
+        margin: 0;
+        padding: 0;
+    }
+
+    /* Individual notification */
+    & .notificationItem {
+        width: 100%;
+        min-height: 80px;
+
+        padding: 12px 15px;
+
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 5px;
+
+        border: 0;
+        border-bottom: 1px solid #eef0f2;
+
+        background: #fff;
+        color: #26364b;
+
+        text-align: left;
+
+        cursor: pointer;
+
+        &:hover {
+            background: #f6f9fc;
         }
 
-        & img {
-            width: 20px;
-            height: auto;
+        &.unread {
+            background: #f2f8fd;
         }
 
-        & span {
-            position: absolute;
-            top: 0px;
-            right: 0px;
-            width: 18px;
-            height: 18px;
-            font-size: 11px;
-            color: var(--white-color);
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background: #f77;
-            border-radius: 50%;
-            animation: upLeftRight 1.2s linear infinite alternate-reverse;
+        &:disabled {
+            cursor: wait;
         }
+    }
 
+    & .notificationItemTitle {
+        display: block;
 
+        font-size: 14px;
+        font-weight: 700;
+
+        color: #26364b;
+    }
+
+    & .notificationItemText {
+        display: block;
+
+        width: 100%;
+
+        color: #667085;
+
+        font-size: 12px;
+        line-height: 1.5;
+
+        white-space: normal;
+        word-break: break-word;
+    }
+
+    & .notificationUnreadLabel {
+        margin-top: 2px;
+
+        color: #1769aa;
+
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+
+    & .notificationMessage,
+    & .notificationError {
+        margin: 0;
+        padding: 20px 15px;
+
+        font-size: 13px;
+        text-align: center;
+    }
+
+    & .notificationMessage {
+        color: #667085;
+    }
+
+    & .notificationError {
+        color: #b42318;
+    }
     }
 
 
@@ -1884,6 +2082,8 @@ p.small {
             position: absolute;
             right: -5px;
             bottom: 0;
+            z-index: 1003;
+            pointer-events: auto;
         }
 
         &>img {

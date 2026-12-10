@@ -5,6 +5,10 @@ import { PiUserSwitchFill } from 'react-icons/pi'
 import { Link, useNavigate } from 'react-router-dom'
 import { AppAlert } from '../../appAlert'
 import { getRequest, postRequest } from '../../service/apiService' 
+import {
+  getLatestNotifications,
+  markNotificationRead
+} from '../../service/notificationService'
 import { ENDPOINTS } from '../../config/apiConfig'
 import { clearAuthSession } from '../../service/authService'
 import { getRoleDisplayName } from '../../service/roleDisplay'
@@ -54,6 +58,15 @@ export const Header = ({
   const [rolesError, setRolesError] = useState('')
   const [roleSwitching, setRoleSwitching] = useState(false)
   const [roleSwitchError, setRoleSwitchError] = useState('')
+  // Notification states
+const [notifications, setNotifications] = useState([])
+const [unreadCount, setUnreadCount] = useState(0)
+const [notificationsLoading, setNotificationsLoading] = useState(true)
+const [notificationsError, setNotificationsError] = useState('')
+const [notificationsOpen, setNotificationsOpen] = useState(false)
+const [readingNotificationId, setReadingNotificationId] = useState(null)
+const [soundEnabled, setSoundEnabled] = useState(true)
+
 
   const user = useMemo(getStoredUser, [])
 
@@ -64,8 +77,132 @@ export const Header = ({
   const [selectedRoleName, setSelectedRoleName] = useState(
     () => localStorage.getItem('selectedRoleName') || user.role_name || ''
   )
+  // ================= NOTIFICATION FUNCTIONS =================
+
+  // Fetch notifications from PostgreSQL backend
+const playHighRiskAlert = () => {
+  if (!soundEnabled) return
+
+  try {
+    const audio = new Audio('/sounds/high-risk-alert.mp3')
+    audio.volume = 0.7
+
+    audio.play().catch((error) => {
+      console.warn('Alert sound could not be played:', error)
+    })
+  } catch (error) {
+    console.warn('Alert sound error:', error)
+  }
+}  
+
+  const loadNotifications = async ({ silent = false } = {}) => {
+  if (!silent) {
+    setNotificationsLoading(true)
+  }
+
+  try {
+    const result = await getLatestNotifications(5)
+
+    const newItems = Array.isArray(result.items)
+      ? result.items
+      : []
+
+    // Check for newly arrived HIGH-risk notifications
+    if (silent && notifications.length > 0) {
+      const previousIds = new Set(
+        notifications.map((notification) => notification.id)
+      )
+
+      const newHighRiskNotification = newItems.find(
+        (notification) =>
+          !previousIds.has(notification.id) &&
+          String(notification.type).toUpperCase() === 'HIGH' &&
+          !notification.is_read
+      )
+
+      if (newHighRiskNotification) {
+        playHighRiskAlert()
+      }
+    }
+
+    setNotifications(newItems)
+    setUnreadCount(Number(result.unreadCount) || 0)
+    setNotificationsError('')
+
+  } catch (error) {
+    console.error('Notification loading error:', error)
+
+    setNotificationsError(
+      error.message || 'Notifications could not be loaded.'
+    )
+  } finally {
+    if (!silent) {
+      setNotificationsLoading(false)
+    }
+  }
+}
+
+
+  // Load notifications when Header opens
+  // Initial load + automatic refresh every 5 minutes
+useEffect(() => {
+  // Load notifications immediately
+  loadNotifications()
+
+  // Refresh notifications every 5 minutes
+  const notificationInterval = window.setInterval(() => {
+    loadNotifications({ silent: true })
+  }, 5 * 60 * 1000)
+
+  // Clean up timer when component unmounts
+  return () => {
+    window.clearInterval(notificationInterval)
+  }
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [])
+  // Mark notification as read
+  const handleNotificationRead = async (notification) => {
+    if (
+      notification.is_read ||
+      readingNotificationId === notification.id
+    ) {
+      return
+    }
+
+    setReadingNotificationId(notification.id)
+    setNotificationsError('')
+
+    try {
+      await markNotificationRead(notification.id)
+
+      setNotifications((current) =>
+        current.map((item) =>
+          item.id === notification.id
+            ? { ...item, is_read: true }
+            : item
+        )
+      )
+
+      setUnreadCount((count) => Math.max(0, count - 1))
+
+    } catch (error) {
+      console.error('Mark as read error:', error)
+
+      setNotificationsError(
+        error.message || 'Could not mark notification as read.'
+      )
+    } finally {
+      setReadingNotificationId(null)
+    }
+  }
+
+  // ================= END NOTIFICATION FUNCTIONS =================
+
+  
   useEffect(() => {
     let ignore = false
+
 
     const loadRoles = async () => {
       try {
@@ -282,14 +419,112 @@ export const Header = ({
             </div>
 
             {/* Notification */}
-            <div className="notification">
-              <a href="#" onClick={(e) => e.preventDefault()}>
-                <img src="images/icons/bell-icon.svg" alt="bell icon" />
-                <span>5</span>
-              </a>
-            </div>
 
-            {/* User */}
+{/* Notification */}
+<div
+  className="notification"
+  onMouseLeave={() => setNotificationsOpen(false)}
+>
+  <button
+    type="button"
+    aria-label={`Notifications, ${unreadCount} unread`}
+    aria-expanded={notificationsOpen}
+    aria-controls="notification-panel"
+    onClick={() => setNotificationsOpen((open) => !open)}
+  >
+    <img src="images/icons/bell-icon.svg" alt="Notifications" />
+
+    {unreadCount > 0 && (
+      <span className="notificationBadge">
+        {unreadCount > 99 ? '99+' : unreadCount}
+      </span>
+    )}
+  </button>
+
+  {notificationsOpen && (
+    <section
+      className="notificationPanel"
+      id="notification-panel"
+      aria-label="Recent notifications"
+    >
+      <div className="notificationPanelHeader">
+  <strong>Notifications</strong>
+
+  <div className="notificationHeaderControls">
+    <span className="notificationAutoRefresh">
+      Auto-updates every 5 min
+    </span>
+
+    <button
+      type="button"
+      className="notificationSoundButton"
+      onClick={() => setSoundEnabled((enabled) => !enabled)}
+      title={soundEnabled ? 'Mute safety alerts' : 'Enable safety alerts'}
+      aria-label={
+        soundEnabled
+          ? 'Mute safety alerts'
+          : 'Enable safety alerts'
+      }
+    >
+      {soundEnabled ? '🔊' : '🔇'}
+    </button>
+  </div>
+</div>
+      {notificationsLoading ? (
+        <p className="notificationMessage">
+          Loading notifications...
+        </p>
+      ) : (
+        <>
+          {notificationsError && (
+            <p className="notificationError" role="alert">
+              {notificationsError}
+            </p>
+          )}
+
+          {notifications.length === 0 && !notificationsError ? (
+            <p className="notificationMessage">
+              You have no notifications.
+            </p>
+          ) : (
+            <ul className="notificationList">
+              {notifications.map((notification) => (
+                <li key={notification.id}>
+                  <button
+                    type="button"
+                    className={`notificationItem ${
+                      notification.is_read ? '' : 'unread'
+                    }`}
+                    onClick={() => handleNotificationRead(notification)}
+                    disabled={
+                      readingNotificationId === notification.id
+                    }
+                  >
+                    <span className="notificationItemTitle">
+                      {notification.title}
+                    </span>
+
+                    <span className="notificationItemText">
+                      {notification.message}
+                    </span>
+
+                    {!notification.is_read && (
+                      <span className="notificationUnreadLabel">
+                        Unread
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  )}
+</div>
+
+     {/* User */}
             <div className="user-profile">
               <a href="#" onClick={(e) => e.preventDefault()}>
                 <div className="user-info"><span>{displayName}</span></div>
