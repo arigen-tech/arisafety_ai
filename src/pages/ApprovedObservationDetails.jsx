@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { TitleBar } from '../components/UI/TitleBar'
-import { getImageRequest, getRequest } from '../service/apiService'
+import { getRequest } from '../service/apiService'
+import { getObservationEvidenceBlob } from '../service/observationEvidence'
 import { ENDPOINTS } from '../config/apiConfig'
 import { AppAlert } from '../appAlert'
 
@@ -27,15 +28,6 @@ const getObservation = (response) => {
 }
 
 const getFileName = (path) => path ? String(path).split('/').pop() : '-'
-
-const getFileEndpoint = (url) => {
-    try {
-        const parsedUrl = new URL(url)
-        return `${parsedUrl.pathname}${parsedUrl.search}`
-    } catch {
-        return url
-    }
-}
 
 export const ApprovedObservationDetails = () => {
     const navigate = useNavigate()
@@ -74,7 +66,7 @@ export const ApprovedObservationDetails = () => {
 
     const openEvidence = async (attachment) => {
         try {
-            const blob = await getImageRequest(getFileEndpoint(attachment.file_url), {}, 'blob')
+            const blob = await getObservationEvidenceBlob(id, attachment)
             setPreview({
                 url: URL.createObjectURL(blob),
                 name: getFileName(attachment.file_path),
@@ -82,7 +74,7 @@ export const ApprovedObservationDetails = () => {
             })
         } catch (requestError) {
             console.error('Approved observation evidence could not be loaded:', requestError)
-            AppAlert.fire({ icon: 'error', title: 'Could not open evidence', text: 'The evidence file could not be opened.' })
+            AppAlert.fire({ icon: 'error', title: 'Could not open evidence', text: requestError.message || 'The evidence file could not be opened.' })
         }
     }
 

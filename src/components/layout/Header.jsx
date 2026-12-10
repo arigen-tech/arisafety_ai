@@ -7,6 +7,7 @@ import { AppAlert } from '../../appAlert'
 import { getRequest, postRequest } from '../../service/apiService' 
 import { ENDPOINTS } from '../../config/apiConfig'
 import { clearAuthSession } from '../../service/authService'
+import { getRoleDisplayName } from '../../service/roleDisplay'
 
 const toArray = (json) => (Array.isArray(json) ? json : json?.data || json?.items || json?.rows || [])
 let rolesRequest
@@ -23,7 +24,7 @@ const getRoles = () => {
   return rolesRequest
 }
 
-// "Team Lead" -> "TL", "Admin" -> "AD", "Field Officer" -> "FO"
+// "Safety Officer" -> "SO", "Admin" -> "AD", "Field Officer" -> "FO"
 const getInitials = (name = '') => {
   const words = name.trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return '--'
@@ -129,7 +130,7 @@ export const Header = ({
     }
   }
 
-  const displayName = selectedRoleName || 'User'
+  const displayName = getRoleDisplayName(selectedRoleName || 'User')
 
   const handleLogout = async (event) => {
     event.preventDefault()
@@ -273,7 +274,7 @@ export const Header = ({
                       onClick={(e) => handleRoleSelect(e, role)}
                     >
                       <FaRegUserCircle />
-                      <span>{role.role_name}</span>
+                      <span>{getRoleDisplayName(role.role_name)}</span>
                     </a>
                   ))}
                 </div>

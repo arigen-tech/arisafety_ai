@@ -26,7 +26,7 @@ export const PendingAssignedObservation = () => {
                                 <td>SAF-000124</td>
                                 <td>Pune</td>
                                 <td>HIGH</td>
-                                <td>Team Lead</td>
+                                <td>Safety Officer</td>
                                 <td>06-10-26 - 12:15pm</td>
                                 <td><span className="pending">Pending</span></td>
                                 <td><div className="items-center"><Link to="/assigned-observation" className="btn- btn-view" title="View"><MdRemoveRedEye /></Link></div></td>

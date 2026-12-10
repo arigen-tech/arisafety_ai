@@ -137,7 +137,22 @@ export const getImageRequest = async (
     });
 
     if (!response.ok) {
-      throw new Error(`GET request failed: ${response.status}`);
+      const responseBody = await response.text();
+      let message = `GET request failed: ${response.status}`;
+      if (responseBody) {
+        try {
+          const errorBody = JSON.parse(responseBody);
+          const detail = errorBody?.detail ?? errorBody?.message;
+          message = Array.isArray(detail)
+            ? detail.map((item) => item?.msg).filter(Boolean).join("; ") || message
+            : typeof detail === "string" && detail
+              ? detail
+              : responseBody;
+        } catch {
+          message = responseBody;
+        }
+      }
+      throw new Error(message);
     }
 
     switch (responseType) {

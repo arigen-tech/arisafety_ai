@@ -5,6 +5,7 @@ import { MdOutlineMailOutline } from "react-icons/md";
 import { AppAlert } from "../appAlert";
 import { getRequest } from "../service/apiService";
 import { ENDPOINTS, getApiUrl } from "../config/apiConfig";
+import { getRoleDisplayName } from "../service/roleDisplay";
 
 // JSON body ke saath PATCH bhejta hai (token ke saath). apiService mein patch function nahi hai.
 const sendJson = async (method, endpoint, data) => {
@@ -178,7 +179,7 @@ export const Profile = () => {
         loadDropdowns();
     }, []);
 
-    // profile me role sirf naam (jaise "Team Lead") aata hai, isliye naam se role dropdown select karo
+    // The profile provides a role name, so match it to the unchanged API role name.
     useEffect(() => {
         if (!profile?.jobProfile || !roles.length) return;
         const match = roles.find(
@@ -242,10 +243,10 @@ export const Profile = () => {
         }
     };
 
-    const renderOptions = (list) =>
+    const renderOptions = (list, formatLabel = getName) =>
         list.map((o, i) => {
             const id = getId(o, i);
-            return <option key={id} value={id}>{getName(o)}</option>;
+            return <option key={id} value={id}>{formatLabel(o)}</option>;
         });
 
     return (
@@ -261,7 +262,7 @@ export const Profile = () => {
                         </button>
                     </div>
                     <h2>{profileLoading ? "Loading..." : profile?.name || "-"}</h2>
-                    <p>{profile?.jobProfile || "-"}</p>
+                    <p>{getRoleDisplayName(profile?.jobProfile || "-")}</p>
                     <button type="button" className="btn-edit" onClick={handleEditProfile}>
                         <img src="images/icons/edit-icon.svg" alt="Edit Icon" />
                         <span> Edit Profile</span>
@@ -336,7 +337,7 @@ export const Profile = () => {
                         <select id="roleId" name="roleId"
                             value={form.roleId} onChange={handleChange} disabled>
                             <option value="">Select</option>
-                            {renderOptions(roles)}
+                            {renderOptions(roles, (role) => getRoleDisplayName(getName(role)))}
                         </select>
                     </div>
                 </div>

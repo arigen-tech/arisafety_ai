@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { TitleBar } from '../components/UI/TitleBar'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { getRequest, postRequest, patchRequest, getImageRequest } from '../service/apiService'
+import { getRequest, postRequest, patchRequest } from '../service/apiService'
+import { getObservationEvidenceBlob } from '../service/observationEvidence'
 import { useTranslatedApiValues } from '../hooks/useTranslatedApiValues'
 import { ENDPOINTS } from '../config/apiConfig'
 import { AppAlert } from '../appAlert'
@@ -44,6 +45,101 @@ const pick = (obj, keys, fallback = '') => {
 
 // null / khali value ki jagah "-"
 const dash = (v) => (v === undefined || v === null || v === '' ? '-' : String(v))
+const getPersonName = (person) => {
+    if (typeof person === 'string') {
+        const name = person.trim()
+        return /^\d+$/.test(name) ? '' : name
+    }
+    if (!person || typeof person !== 'object') return ''
+
+    const name = pick(person, [
+        'name',
+        'full_name',
+        'fullName',
+        'employee_name',
+        'employeeName',
+        'employee_display_name',
+        'employeeDisplayName',
+        'user_name',
+        'username',
+        'display_name',
+        'displayName',
+    ])
+    if (name && !/^\d+$/.test(String(name).trim())) return String(name).trim()
+
+    const fullName = [pick(person, ['first_name', 'firstName']), pick(person, ['last_name', 'lastName'])]
+        .filter(Boolean)
+        .join(' ')
+    if (fullName) return fullName
+
+    return getPersonName(pick(person, ['user', 'employee', 'profile', 'details', 'reported_by_user', 'reportedByUser']))
+}
+const getReporterId = (observation) => {
+    const userId = pick(observation, [
+        'reported_by_user_id',
+        'reportedByUserId',
+        'user_id',
+        'userId',
+        'created_by_id',
+        'createdById',
+    ])
+    if (userId !== '') return userId
+
+    const reporter = pick(observation, ['reported_by', 'reportedBy'])
+    if (reporter && typeof reporter === 'object') {
+        const reporterUserId = pick(reporter, ['user_id', 'userId', 'id'])
+        if (reporterUserId !== '') return reporterUserId
+        const reporterId = pick(reporter, ['employee_id', 'employeeId'])
+        if (reporterId !== '') return reporterId
+    }
+    const reporterId = pick(observation, ['reported_by_id', 'reportedById', 'employee_id', 'employeeId'])
+    if (reporterId !== '') return reporterId
+    return /^\d+$/.test(String(reporter)) ? reporter : ''
+}
+const getReporterName = (observation) => {
+    const directName = pick(
+        observation,
+        ['reported_by_name', 'reportedByName', 'reported_by_full_name', 'reportedByFullName', 'employee_name', 'employeeName', 'created_by_name', 'createdByName']
+    )
+    const directReporterName = getPersonName(directName)
+    if (directReporterName && !/^\d+$/.test(directReporterName)) return directReporterName
+
+    const reporter = pick(observation, ['reported_by', 'reportedBy'])
+    const reporterName = getPersonName(reporter)
+    if (reporterName && !/^\d+$/.test(reporterName)) return reporterName
+
+    const relatedPerson = pick(observation, [
+        'employee',
+        'reported_employee',
+        'reportedEmployee',
+        'reporter',
+        'created_by_user',
+        'createdByUser',
+        'created_by',
+        'createdBy',
+        'user',
+    ])
+    const relatedName = getPersonName(relatedPerson)
+    if (relatedName && !/^\d+$/.test(relatedName)) return relatedName
+
+    const reporterId = getReporterId(observation)
+    return reporterId ? `Employee #${reporterId}` : '-'
+}
+const getAssignedFieldOfficerId = (observation) => {
+    const capa = observation?.capa_recommendation ?? observation?.capaRecommendation
+    const fieldOfficer = observation?.field_officer
+        ?? observation?.fieldOfficer
+        ?? observation?.assigned_field_officer
+        ?? observation?.assignedFieldOfficer
+    const assignedId = pick(
+        observation,
+        ['field_officer_id', 'fieldOfficerId', 'assigned_field_officer_id', 'assignedFieldOfficerId', 'responsible_person_id', 'responsiblePersonId'],
+        pick(capa, ['field_officer_id', 'fieldOfficerId', 'responsible_person_id', 'responsiblePersonId'],
+            pick(fieldOfficer, ['user_id', 'userId', 'id']))
+    )
+    return assignedId !== '' && assignedId !== 0 && assignedId !== '0' ? String(assignedId) : ''
+}
+
 const getObservationDisplayValues = (observation) => {
     const ai = observation?.ai_analysis || {}
     const hazards = Array.isArray(observation?.ai_hazards) && observation.ai_hazards.length
@@ -60,7 +156,7 @@ const getObservationDisplayValues = (observation) => {
         dash(pick(observation, ['plant_name', 'plant'])),
         dash(pick(observation, ['department_name', 'department'])),
         dash(pick(observation, ['location_name', 'location'])),
-        observation?.employee_id ? `Employee #${observation.employee_id}` : '-',
+        getReporterName(observation),
         dash(pick(observation, ['description'])),
         dash(pick(observation, ['risk_level'])),
         dash(pick(observation, ['ai_confidence'])),
@@ -87,17 +183,7 @@ const formatDateTime = (value) => {
 }
 
 // "observations/abc/images/image-1.png" -> "image-1.png"
-const fileNameOf = (path) => (path ? String(path).split('/').pop() : '-')
-
-// full URL se sirf same-origin API path nikalta hai
-const toEndpoint = (url) => {
-    try {
-        const u = new URL(url)
-        return u.pathname + u.search
-    } catch {
-        return url
-    }
-}
+const fileNameOf = (path) => (path ? String(path).split(/[\\/]/).pop() : '-')
 
 export const ObservationDetails = () => {
     // Pending.jsx link: /observation-details?id=2
@@ -189,13 +275,14 @@ export const ObservationDetails = () => {
                     ['department_id', 'departmentId'],
                     pick(loadedObservation, ['department_id', 'departmentId'], '')
                 )
+                const assignedFieldOfficerId = getAssignedFieldOfficerId(loadedObservation)
                 if (savedDepartmentId !== '') setDepartmentId(String(savedDepartmentId))
 
                 setCapa((previous) => ({
                     ...previous,
                     correctiveAction: pick(savedCapa, ['corrective_action', 'correctiveAction'], previous.correctiveAction),
                     preventiveAction: pick(savedCapa, ['preventive_action', 'preventiveAction'], previous.preventiveAction),
-                    responsiblePerson: String(pick(savedCapa, ['responsible_person_id', 'responsiblePersonId'], previous.responsiblePerson)),
+                    responsiblePerson: pick(savedCapa, ['responsible_person_id', 'responsiblePersonId'], assignedFieldOfficerId || previous.responsiblePerson),
                     targetDate: pick(savedCapa, ['target_date', 'targetDate'], previous.targetDate),
                     priority: pick(savedCapa, ['priority'], previous.priority),
                 }))
@@ -316,6 +403,31 @@ export const ObservationDetails = () => {
         return () => { ignore = true }
     }, [selectedDepartmentId, plantId])
 
+    useEffect(() => {
+        let ignore = false
+        const reporterId = getReporterId(obs)
+        if (!reporterId || !getReporterName(obs).startsWith('Employee #')) {
+            return () => { ignore = true }
+        }
+
+        const loadReporterName = async () => {
+            try {
+                const response = await getRequest(ENDPOINTS.USER_BY_ID(reporterId))
+                const name = getPersonName(response?.data ?? response)
+                if (!ignore && name) {
+                    setDetailObservation((current) => current === obs
+                        ? { ...current, reported_by_name: name }
+                        : current)
+                }
+            } catch (error) {
+                console.error('Observation reporter name could not be loaded:', error)
+            }
+        }
+
+        loadReporterName()
+        return () => { ignore = true }
+    }, [obs])
+
     // preview ka blob URL band hone par free karo
     const closePreview = () => {
         if (preview?.url) URL.revokeObjectURL(preview.url)
@@ -325,15 +437,15 @@ export const ObservationDetails = () => {
     // evidence (image/video) token ke saath fetch karke popup mein dikhao
     const openEvidence = async (att) => {
         try {
-            const blob = await getImageRequest(toEndpoint(att.file_url), {}, 'blob')
+            const blob = await getObservationEvidenceBlob(observationId, att)
             setPreview({
-                type: String(att.file_type).toUpperCase(),
+                type: String(att.file_type || '').toUpperCase(),
                 url: URL.createObjectURL(blob),
                 name: fileNameOf(att.file_path),
             })
         } catch (err) {
             console.error('Evidence load failed:', err)
-            AppAlert.fire({ icon: 'error', title: 'Could not open evidence', text: 'The evidence file could not be opened.' })
+            AppAlert.fire({ icon: 'error', title: 'Could not open evidence', text: err.message || 'The evidence file could not be opened.' })
         }
     }
 
@@ -356,10 +468,21 @@ export const ObservationDetails = () => {
     const afterEvidence = fieldEvidence.filter(
         (attachment) => String(attachment.evidence_type).toUpperCase() === 'POST'
     )
+    const hasBeforeAfterEvidence = beforeEvidence.length > 0 || afterEvidence.length > 0
     const isFieldSubmissionComplete = fieldSubmissionComplete
         || obs?.workflow_status === 'FIELD_OFFICER_SUBMITTED'
         || obs?.status === 'SUBMITTED_BY_OFFICER'
+        || Boolean(fieldSubmission.submitted_at ?? fieldSubmission.submittedAt)
+        || fieldSubmission.submitted === true
+        || String(fieldSubmission.status ?? '').toUpperCase() === 'SUBMITTED'
     const teamLeadReviewReady = roleResolved && isTeamLead && isFieldSubmissionComplete
+    const assignedFieldOfficerId = getAssignedFieldOfficerId(obs)
+    const isFieldOfficerAssigned = Boolean(assignedFieldOfficerId)
+    const assignedFieldOfficerName = pick(
+        obs?.capa_recommendation ?? obs?.capaRecommendation,
+        ['responsible_person_name', 'responsiblePersonName', 'field_officer_name', 'fieldOfficerName'],
+        pick(obs?.field_officer ?? obs?.fieldOfficer, ['name', 'full_name', 'fullName'], assignedFieldOfficerId || '-')
+    )
 
     const ppeRows = [
         { label: 'Helmet', ok: ppe.helmet },
@@ -377,7 +500,7 @@ export const ObservationDetails = () => {
         dept: dash(pick(obs, ['department_name', 'department'])),
         location: dash(pick(obs, ['location_name', 'location'])),
         dateTime: formatDateTime(pick(obs, ['occurred_at', 'created_at'], '')),
-        reportedBy: obs?.employee_id ? `Employee #${obs.employee_id}` : '-',
+        reportedBy: getReporterName(obs),
         description: dash(pick(obs, ['description'])),
         risk: dash(pick(obs, ['risk_level'])),
         confidence: dash(pick(obs, ['ai_confidence'])),
@@ -486,6 +609,15 @@ export const ObservationDetails = () => {
             return
         }
 
+        if (isFieldOfficerAssigned) {
+            AppAlert.fire({
+                icon: 'info',
+                title: 'Field officer already assigned',
+                text: 'This observation cannot be assigned again.',
+            })
+            return
+        }
+
         const selectedDepartment = Number(selectedDepartmentId)
         const responsiblePersonId = Number(capa.responsiblePerson)
 
@@ -553,7 +685,7 @@ export const ObservationDetails = () => {
                 title: 'Observation successfully assigned',
                 text: `ID: ${assignedObservationId} | Risk: ${assignedRiskLevel}`,
             })
-            navigate(-1)
+            navigate('/pending', { replace: true })
         } catch (err) {
             console.error(updateSucceeded ? 'Observation assignment failed after updating:' : 'Observation update failed:', err)
             const detail = err?.response?.detail
@@ -638,15 +770,15 @@ export const ObservationDetails = () => {
             setDetailObservation(decidedObservation)
             setFormReject(false)
             const rejected = decision === 'REJECTED'
-            const result = await AppAlert.fire({
+            await AppAlert.fire({
                 icon: rejected ? 'error' : 'success',
                 title: rejected ? 'Application has been rejected' : 'Observation approved',
                 text: rejected
                     ? 'This observation is now listed in Rejected.'
                     : 'The observation decision has been recorded successfully.',
-                confirmButtonText: rejected ? 'View rejected observations' : 'Done',
+                confirmButtonText: 'Back to Pending',
             })
-            if (rejected && result.isConfirmed) navigate('/rejected', { replace: true })
+            navigate('/pending', { replace: true })
         } catch (error) {
             console.error(`Observation ${decision.toLowerCase()} decision failed:`, error)
             const detail = error?.response?.detail
@@ -858,12 +990,14 @@ export const ObservationDetails = () => {
             </div>
 
             {roleResolved && !isEmployee && <div className="card mb-20">
-                {(isFieldOfficer || teamLeadReviewReady) ? (
+                {(isFieldOfficer || teamLeadReviewReady || isFieldOfficerAssigned) ? (
                     <>
                         <h3 className='mb-10'>
-                            {teamLeadReviewReady ? 'CAPA Recommendation' : 'CAPA Recommendation from Team Lead'}
+                            {teamLeadReviewReady
+                                ? 'CAPA Recommendation'
+                                : isFieldOfficer ? 'CAPA Recommendation from Safety Officer' : 'Field Officer Assignment'}
                         </h3>
-                        {isFieldOfficer && <p className="mb-15">This recommendation was provided by the Team Lead.</p>}
+                        {isFieldOfficer && <p className="mb-15">This recommendation was provided by the Safety Officer.</p>}
                         <div className="grid mb-15">
                             <div className="form-group">
                                 <label>Corrective Action</label>
@@ -888,7 +1022,7 @@ export const ObservationDetails = () => {
                                     type="text"
                                     disabled
                                     readOnly
-                                    value={pick(obs?.capa_recommendation ?? obs?.capaRecommendation, ['responsible_person_name', 'responsiblePersonName'], capa.responsiblePerson || '-')}
+                                    value={assignedFieldOfficerName}
                                 />
                             </div>
                             <div className="form-group">
@@ -1003,7 +1137,7 @@ export const ObservationDetails = () => {
                 </>}
             </div>}
 
-            {roleResolved && (isFieldOfficer || isTeamLead) && isFieldSubmissionComplete && (
+            {roleResolved && (isFieldOfficer || isTeamLead) && (isFieldSubmissionComplete || hasBeforeAfterEvidence) && (
                 <div className="card mb-20">
                     <h3 className='mb-10'>Submitted Before &amp; After Evidence</h3>
                     <div className="grid mb-15">
@@ -1036,7 +1170,6 @@ export const ObservationDetails = () => {
                             <textarea disabled readOnly value={fieldSubmission.remarks || ''} />
                         </div>
                     </div>
-                    <p>Submitted {fieldSubmission.submitted_at ? formatDateTime(fieldSubmission.submitted_at) : 'successfully'}.</p>
                 </div>
             )}
 
@@ -1061,7 +1194,7 @@ export const ObservationDetails = () => {
                 </div>
             )}
 
-            {roleResolved && !isEmployee && <div className="d-flex">
+            {roleResolved && !isEmployee && (teamLeadReviewReady || isFieldOfficer || !isFieldOfficerAssigned) && <div className="d-flex">
                 {teamLeadReviewReady ? (
                     <>
                         <button
@@ -1087,11 +1220,20 @@ export const ObservationDetails = () => {
                             type="button"
                             className="btn btn-primary"
                             onClick={handleFormSubmit}
-                            disabled={loading || detailLoading || Boolean(detailError) || !roleResolved || (isFieldOfficer && isFieldSubmissionComplete)}
+                            disabled={loading || detailLoading || Boolean(detailError) || !roleResolved || (isFieldOfficer && isFieldSubmissionComplete) || (!isFieldOfficer && isFieldOfficerAssigned)}
                         >
-                            {loading ? 'Please wait...' : isFieldOfficer ? 'Submit' : 'Assign'}
+                            {loading ? 'Please wait...' : isFieldOfficer ? 'Submit' : isFieldOfficerAssigned ? 'Field Officer Assigned' : 'Assign'}
                         </button>
-                        {!isFieldOfficer && <button type="button" className="btn btn-rejected" onClick={handleFormRejection}>Reject</button>}
+                        {!isFieldOfficer && !isFieldOfficerAssigned && (
+                            <button
+                                type="button"
+                                className="btn btn-rejected"
+                                onClick={handleFormRejection}
+                                disabled={loading || detailLoading || Boolean(detailError)}
+                            >
+                                Reject
+                            </button>
+                        )}
                     </>
                 )}
             </div>}

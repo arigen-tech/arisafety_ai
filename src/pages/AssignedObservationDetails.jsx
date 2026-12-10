@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import { TitleBar } from "../components/UI/TitleBar"
 import { getRequest } from "../service/apiService"
 import { ENDPOINTS } from "../config/apiConfig"
+import { getObservationEvidenceBlob } from "../service/observationEvidence"
 
 const toArray = (response, keys = []) => {
     if (Array.isArray(response)) return response
@@ -27,6 +28,8 @@ const getTodayDate = () => {
     return date.toISOString().slice(0, 10)
 }
 
+const getFileName = (filePath) => String(filePath || "").split(/[\\/]/).pop() || "Evidence image"
+
 export const AssignedObservationDetails = () => {
     const navigate = useNavigate();
     const location = useLocation()
@@ -42,6 +45,40 @@ export const AssignedObservationDetails = () => {
     const [peopleLoading, setPeopleLoading] = useState(false)
     const [departmentError, setDepartmentError] = useState("")
     const [peopleError, setPeopleError] = useState("")
+    const [observationDetails, setObservationDetails] = useState(observation ?? null)
+    const [evidenceLoading, setEvidenceLoading] = useState(Boolean(observationId))
+    const [evidenceError, setEvidenceError] = useState("")
+    const [preview, setPreview] = useState(null)
+    const [previewingAttachmentId, setPreviewingAttachmentId] = useState("")
+
+    useEffect(() => {
+        let ignore = false
+
+        const loadObservationDetails = async () => {
+            if (!observationId) {
+                setEvidenceError("Observation ID is missing.")
+                setEvidenceLoading(false)
+                return
+            }
+
+            setEvidenceLoading(true)
+            setEvidenceError("")
+            try {
+                const response = await getRequest(ENDPOINTS.OBSERVATION(observationId))
+                if (!ignore) setObservationDetails(response?.data ?? response)
+            } catch (error) {
+                console.error("Observation evidence metadata could not be loaded:", error)
+                if (!ignore) {
+                    setEvidenceError(error.message || "Observation evidence could not be loaded.")
+                }
+            } finally {
+                if (!ignore) setEvidenceLoading(false)
+            }
+        }
+
+        loadObservationDetails()
+        return () => { ignore = true }
+    }, [observationId])
 
     useEffect(() => {
         let ignore = false
@@ -95,6 +132,37 @@ export const AssignedObservationDetails = () => {
         loadResponsiblePeople()
         return () => { ignore = true }
     }, [departmentId, plantId])
+
+    useEffect(() => () => {
+        if (preview?.url) URL.revokeObjectURL(preview.url)
+    }, [preview])
+
+    const attachments = Array.isArray(observationDetails?.attachments)
+        ? observationDetails.attachments
+        : []
+    const beforeAfterImages = attachments.filter((attachment) => {
+        const fileType = String(attachment.file_type || "").toUpperCase()
+        const evidenceType = String(attachment.evidence_type || "").toUpperCase()
+        return fileType === "IMAGE" && ["PRE", "POST"].includes(evidenceType)
+    })
+
+    const openEvidence = async (attachment) => {
+        const attachmentId = pick(attachment, ["attachment_id", "attachmentId", "id"])
+        setPreviewingAttachmentId(String(attachmentId))
+        setEvidenceError("")
+        try {
+            const blob = await getObservationEvidenceBlob(observationId, attachment)
+            setPreview({
+                url: URL.createObjectURL(blob),
+                name: getFileName(attachment.file_path),
+            })
+        } catch (error) {
+            console.error("Observation evidence could not be opened:", error)
+            setEvidenceError(error.message || "The evidence image could not be opened.")
+        } finally {
+            setPreviewingAttachmentId("")
+        }
+    }
 
     return (
         <>
@@ -158,16 +226,33 @@ export const AssignedObservationDetails = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            <tr>
-                                <td>
-                                    <div class="content">
-                                        <p>Image</p><span>Click to view the image</span>
-                                    </div>
-                                </td>
-                                <td>image-1.png</td>
-                                <td class="text-center"><button type="button" class="btnView">
-                                    <img alt="view icon" src="images/icons/view-icon.svg" /> <span>View</span></button></td>
-                            </tr>
+                            {evidenceLoading ? (
+                                <tr><td colSpan={3} className="text-center">Loading evidence...</td></tr>
+                            ) : beforeAfterImages.length === 0 ? (
+                                <tr><td colSpan={3} className="text-center">No before/after images uploaded</td></tr>
+                            ) : beforeAfterImages.map((attachment, index) => {
+                                const evidenceType = String(attachment.evidence_type || "").toUpperCase()
+                                const attachmentId = pick(attachment, ["attachment_id", "attachmentId", "id"], index)
+                                return (
+                                    <tr key={attachmentId}>
+                                        <td>{evidenceType === "PRE" ? "Before Correction" : "After Correction"}</td>
+                                        <td>{getFileName(attachment.file_path)}</td>
+                                        <td className="text-center">
+                                            <button
+                                                type="button"
+                                                className="btnView"
+                                                disabled={Boolean(previewingAttachmentId)}
+                                                onClick={() => openEvidence(attachment)}
+                                            >
+                                                {previewingAttachmentId === String(attachmentId) ? "Loading..." : "View"}
+                                            </button>
+                                        </td>
+                                    </tr>
+                                )
+                            })}
+                            {evidenceError && (
+                                <tr><td colSpan={3} role="alert">{evidenceError}</td></tr>
+                            )}
                         </tbody>
                     </table>
                 </div>
@@ -344,6 +429,23 @@ export const AssignedObservationDetails = () => {
                 </Link>
             </div>
 
+            {preview && (
+                <div className="modalBackdrop">
+                    <div className="popupModal" role="dialog" aria-modal="true" aria-labelledby="evidence-preview-title">
+                        <div className="modalHeader">
+                            <h2 id="evidence-preview-title">{preview.name}</h2>
+                            <button type="button" title="Close" onClick={() => setPreview(null)}>Close</button>
+                        </div>
+                        <div className="modalBody">
+                            <img
+                                src={preview.url}
+                                alt={preview.name}
+                                style={{ display: "block", maxWidth: "100%", maxHeight: "70vh", objectFit: "contain" }}
+                            />
+                        </div>
+                    </div>
+                </div>
+            )}
 
         </>
     )

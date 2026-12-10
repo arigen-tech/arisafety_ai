@@ -72,7 +72,7 @@ export const AssignedObservation = () => {
 
                     <div className="form-group">
                         <label>Reported By</label>
-                        <input type="text" placeholder="" value="Team Lead " disabled />
+                        <input type="text" placeholder="" value="Safety Officer" disabled />
                     </div>
 
                     <div className="form-group">

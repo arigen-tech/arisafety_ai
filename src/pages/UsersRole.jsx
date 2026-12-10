@@ -6,6 +6,7 @@ import { TiLockClosed, TiLockOpen } from 'react-icons/ti'
 import { AppAlert } from '../appAlert'
 import { ENDPOINTS } from '../config/apiConfig'
 import { getRequest, putRequest } from '../service/apiService'
+import { getRoleDisplayName } from '../service/roleDisplay'
 
 const pick = (object, keys, fallback = '') => {
     for (const key of keys) {
@@ -144,13 +145,13 @@ export const UsersRole = () => {
         const assignedIds = getAssignedRoleIds(user)
         const roles = user?.roles ?? user?.user_roles
         if (Array.isArray(roles) && roles.every((role) => typeof role === 'object')) {
-            return roles.map((role) => pick(role, ['role_name', 'name'])).filter(Boolean).join(', ') || '-'
+            return roles.map((role) => getRoleDisplayName(pick(role, ['role_name', 'name']))).filter(Boolean).join(', ') || '-'
         }
         return roleOptions
             .filter((role) => assignedIds.includes(String(pick(role, ['role_id', 'roleId', 'id']))))
-            .map((role) => pick(role, ['role_name', 'name'], ''))
+            .map((role) => getRoleDisplayName(pick(role, ['role_name', 'name'], '')))
             .filter(Boolean)
-            .join(', ') || pick(user, ['role_name', 'roleName'], '-') || '-'
+            .join(', ') || getRoleDisplayName(pick(user, ['role_name', 'roleName'], '-')) || '-'
     }
 
     return (
@@ -181,7 +182,7 @@ export const UsersRole = () => {
                             <option value="">Select Role</option>
                             {roleOptions.map((role, index) => {
                                 const roleId = pick(role, ['role_id', 'roleId', 'id'])
-                                return <option key={roleId || index} value={roleId}>{pick(role, ['role_name', 'name'], '-')}</option>
+                                return <option key={roleId || index} value={roleId}>{getRoleDisplayName(pick(role, ['role_name', 'name'], '-'))}</option>
                             })}
                         </select>
                     </div>
@@ -308,7 +309,7 @@ export const UsersRole = () => {
                                 <div className="user-role-options">
                                     {roleOptions.map((role, index) => {
                                         const roleId = pick(role, ['role_id', 'roleId', 'id'])
-                                        const roleName = pick(role, ['role_name', 'name'], `Role ${index + 1}`)
+                                        const roleName = getRoleDisplayName(pick(role, ['role_name', 'name'], `Role ${index + 1}`))
                                         return (
                                             <label key={roleId || index} className="user-role-option">
                                                 <input
