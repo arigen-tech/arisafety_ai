@@ -27,7 +27,12 @@ const getObservation = (response) => {
     return data?.observation ?? data
 }
 
-const getFileName = (path) => path ? String(path).split('/').pop() : '-'
+const getAttachmentName = (attachment, observationId) => {
+    const name = pick(attachment, ['file_name', 'filename', 'name'])
+    if (name) return String(name)
+    const path = String(pick(attachment, ['file_path', 'file_url']))
+    return path.split(/[?#]/)[0].split(/[\\/]/).pop() || `Observation ${observationId} image`
+}
 
 export const ApprovedObservationDetails = () => {
     const navigate = useNavigate()
@@ -36,6 +41,7 @@ export const ApprovedObservationDetails = () => {
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
     const [preview, setPreview] = useState(null)
+    const [loadingBeforeAfter, setLoadingBeforeAfter] = useState(false)
 
     useEffect(() => {
         let ignore = false
@@ -68,8 +74,9 @@ export const ApprovedObservationDetails = () => {
         try {
             const blob = await getObservationEvidenceBlob(id, attachment)
             setPreview({
+                mode: 'single',
                 url: URL.createObjectURL(blob),
-                name: getFileName(attachment.file_path),
+                name: getAttachmentName(attachment, id),
                 type: String(attachment.file_type || '').toUpperCase(),
             })
         } catch (requestError) {
@@ -78,13 +85,51 @@ export const ApprovedObservationDetails = () => {
         }
     }
 
+    const openBeforeAfterEvidence = async () => {
+        const imageGroups = { before: [], after: [] }
+        setLoadingBeforeAfter(true)
+        try {
+            for (const [evidenceType, group] of [['PRE', 'before'], ['POST', 'after']]) {
+                const evidence = attachments.filter(
+                    (attachment) => String(attachment.evidence_type || '').toUpperCase() === evidenceType
+                )
+                for (const attachment of evidence) {
+                    const blob = await getObservationEvidenceBlob(id, attachment)
+                    imageGroups[group].push({
+                        url: URL.createObjectURL(blob),
+                        name: getAttachmentName(attachment, id),
+                    })
+                }
+            }
+            setPreview({ mode: 'before-after', observationId: id, ...imageGroups })
+        } catch (requestError) {
+            Object.values(imageGroups).flat().forEach(({ url }) => URL.revokeObjectURL(url))
+            console.error('Before/after evidence could not be loaded:', requestError)
+            AppAlert.fire({
+                icon: 'error',
+                title: 'Could not open evidence',
+                text: requestError.message || 'The evidence images could not be opened.',
+            })
+        } finally {
+            setLoadingBeforeAfter(false)
+        }
+    }
+
     const closePreview = () => {
-        if (preview?.url) URL.revokeObjectURL(preview.url)
+        if (preview?.mode === 'before-after') {
+            preview.before.concat(preview.after).forEach(({ url }) => URL.revokeObjectURL(url))
+        } else if (preview?.url) {
+            URL.revokeObjectURL(preview.url)
+        }
         setPreview(null)
     }
 
     useEffect(() => () => {
-        if (preview?.url) URL.revokeObjectURL(preview.url)
+        if (preview?.mode === 'before-after') {
+            preview.before.concat(preview.after).forEach(({ url }) => URL.revokeObjectURL(url))
+        } else if (preview?.url) {
+            URL.revokeObjectURL(preview.url)
+        }
     }, [preview])
 
     const ai = observation?.ai_analysis || {}
@@ -177,9 +222,7 @@ export const ApprovedObservationDetails = () => {
                                 <label>Before Correction</label>
                                 {beforeEvidence.length ? beforeEvidence.map((attachment) => (
                                     <div key={attachment.attachment_id ?? attachment.file_path}>
-                                        <button type="button" className="btnView" onClick={() => openEvidence(attachment)}>
-                                            View {getFileName(attachment.file_path)}
-                                        </button>
+                                        {getAttachmentName(attachment, id)}
                                     </div>
                                 )) : <p>No before evidence uploaded.</p>}
                             </div>
@@ -187,9 +230,7 @@ export const ApprovedObservationDetails = () => {
                                 <label>After Correction</label>
                                 {afterEvidence.length ? afterEvidence.map((attachment) => (
                                     <div key={attachment.attachment_id ?? attachment.file_path}>
-                                        <button type="button" className="btnView" onClick={() => openEvidence(attachment)}>
-                                            View {getFileName(attachment.file_path)}
-                                        </button>
+                                        {getAttachmentName(attachment, id)}
                                     </div>
                                 )) : <p>No after evidence uploaded.</p>}
                             </div>
@@ -201,6 +242,14 @@ export const ApprovedObservationDetails = () => {
                                 ))} />
                             </div>
                         </div>
+                        <button
+                            type="button"
+                            className="btnView"
+                            disabled={loadingBeforeAfter || (!beforeEvidence.length && !afterEvidence.length)}
+                            onClick={openBeforeAfterEvidence}
+                        >
+                            {loadingBeforeAfter ? 'Loading...' : 'View Images'}
+                        </button>
                     </div>
 
                     <div className="card mb-20">
@@ -223,6 +272,7 @@ export const ApprovedObservationDetails = () => {
                                     ) : attachments.map((attachment) => {
                                         const isVideo = String(attachment.file_type).toUpperCase() === 'VIDEO'
                                         const evidenceType = String(attachment.evidence_type || '').toUpperCase()
+                                        const isBeforeAfter = ['PRE', 'POST'].includes(evidenceType)
                                         const evidenceLabel = evidenceType === 'PRE'
                                             ? 'Before Correction'
                                             : evidenceType === 'POST'
@@ -231,14 +281,15 @@ export const ApprovedObservationDetails = () => {
                                         return (
                                             <tr key={attachment.attachment_id ?? attachment.file_path}>
                                                 <td>{evidenceLabel}</td>
-                                                <td>{getFileName(attachment.file_path)}</td>
+                                                <td>{getAttachmentName(attachment, id)}</td>
                                                 <td className='text-center'>
                                                     <button
                                                         type="button"
                                                         className={isVideo ? 'btn-primary' : 'btnView'}
-                                                        onClick={() => openEvidence(attachment)}
+                                                        onClick={() => isBeforeAfter ? openBeforeAfterEvidence() : openEvidence(attachment)}
+                                                        disabled={isBeforeAfter && loadingBeforeAfter}
                                                     >
-                                                        <span>{isVideo ? 'Play' : 'View'}</span>
+                                                        <span>{isVideo ? 'Play' : isBeforeAfter ? loadingBeforeAfter ? 'Loading...' : 'View Images' : 'View'}</span>
                                                     </button>
                                                 </td>
                                             </tr>
@@ -363,13 +414,46 @@ export const ApprovedObservationDetails = () => {
 
             {preview && (
                 <div className="modalBackdrop">
-                    <div className="popupModal ms-model">
+                    <div
+                        className={`popupModal${preview.mode === 'before-after' ? '' : ' ms-model'}`}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="evidence-preview-title"
+                    >
                         <div className="modalHeader">
-                            <h2>{preview.name}</h2>
+                            <h2 id="evidence-preview-title">{preview.mode === 'before-after'
+                                ? `Before / After Images — Observation ${preview.observationId}`
+                                : preview.name}</h2>
                             <button type="button" title="Close" onClick={closePreview}>Close</button>
                         </div>
                         <div className="modalBody">
-                            {preview.type === 'VIDEO'
+                            {preview.mode === 'before-after' ? (
+                                <div className="grid mb-15">
+                                    {[
+                                        ['Before', preview.before],
+                                        ['After', preview.after],
+                                    ].map(([label, images]) => (
+                                        <section className="form-group" key={label}>
+                                            <h3>{label}</h3>
+                                            {images.length ? images.map((image) => (
+                                                <figure key={image.url}>
+                                                    <img
+                                                        src={image.url}
+                                                        alt={`${label} evidence: ${image.name}`}
+                                                        style={{
+                                                            display: 'block',
+                                                            maxWidth: '100%',
+                                                            maxHeight: '60vh',
+                                                            objectFit: 'contain',
+                                                        }}
+                                                    />
+                                                    <figcaption>{image.name}</figcaption>
+                                                </figure>
+                                            )) : <p>No {label.toLowerCase()} images uploaded.</p>}
+                                        </section>
+                                    ))}
+                                </div>
+                            ) : preview.type === 'VIDEO'
                                 ? <video src={preview.url} controls autoPlay style={{ maxWidth: '100%' }} />
                                 : <img src={preview.url} alt={preview.name} style={{ maxWidth: '100%' }} />}
                         </div>

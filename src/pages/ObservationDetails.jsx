@@ -13,7 +13,9 @@ const getTodayDate = () => {
 }
 
 // response array ho ya { data: [...] }, dono chalega
-const toArray = (json) => (Array.isArray(json) ? json : json?.data || json?.items || json?.rows || [])
+const toArray = (json) => (Array.isArray(json) ? json : json?.data || json?.items || json?.rows || json?.results || [])
+const normalizeRoleName = (name) => String(name ?? '').replace(/[\s_-]/g, '').toLowerCase()
+const isTeamLeadRole = (name) => ['teamlead', 'safetyofficer'].includes(normalizeRoleName(name))
 let departmentsRequest
 
 const getDepartments = () => {
@@ -320,16 +322,18 @@ export const ObservationDetails = () => {
 
             const activeRoleId = localStorage.getItem('selectedRoleId') || String(user.role_id ?? '')
             const storedRoleName = localStorage.getItem('selectedRoleName') || user.role_name || (typeof user.role === 'string' ? user.role : '')
-            const matchesTeamLead = (name) => String(name).replace(/[\s_-]/g, '').toLowerCase() === 'teamlead'
-            const matchesFieldOfficer = (name) => String(name).replace(/[\s_-]/g, '').toLowerCase() === 'fieldofficer'
+            const matchesTeamLead = isTeamLeadRole
+            const matchesFieldOfficer = (name) => normalizeRoleName(name) === 'fieldofficer'
             const matchesEmployee = (name) => String(name).replace(/[^a-z]/gi, '').toLowerCase().includes('employee')
 
             try {
                 if (activeRoleId) {
                     const roles = toArray(await getRequest(ENDPOINTS.CATALOG_ROLE))
-                    const activeRole = roles.find((role) => String(role.role_id) === activeRoleId)
+                    const activeRole = roles.find((role) =>
+                        String(role.role_id ?? role.roleId) === activeRoleId
+                    )
                     if (!ignore) {
-                        const roleName = activeRole?.role_name || storedRoleName
+                        const roleName = activeRole?.role_name || activeRole?.roleName || storedRoleName
                         setIsTeamLead(matchesTeamLead(roleName))
                         setIsFieldOfficer(matchesFieldOfficer(roleName))
                         setIsEmployee(matchesEmployee(roleName))

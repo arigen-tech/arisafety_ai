@@ -10,15 +10,6 @@ const pick = (object, keys) => {
     return ''
 }
 
-const getFileEndpoint = (fileUrl) => {
-    try {
-        const parsedUrl = new URL(fileUrl, API_HOST)
-        return `${parsedUrl.pathname}${parsedUrl.search}`
-    } catch {
-        return String(fileUrl).replace(/\\/g, '/')
-    }
-}
-
 const fetchBlob = async (endpoint) => {
     const url = getApiUrl(endpoint)
     if (new URL(url, API_HOST).origin === new URL(API_HOST).origin) {
@@ -56,8 +47,8 @@ export const getObservationEvidenceBlob = async (observationId, attachment) => {
     if (fileType !== 'VIDEO' && !fileType.startsWith('VIDEO/')) {
         const fileUrl = pick(attachment, ['file_url', 'fileUrl', 'download_url', 'downloadUrl', 'url'])
         const endpoints = [
+            fileUrl ? String(fileUrl) : '',
             ENDPOINTS.OBSERVATION_ATTACHMENT(observationId, attachmentId),
-            fileUrl ? getFileEndpoint(String(fileUrl)) : '',
         ].filter((endpoint, index, list) => endpoint && list.indexOf(endpoint) === index)
         const errors = []
 

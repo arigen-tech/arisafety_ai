@@ -162,7 +162,8 @@ export const Reports = () => {
 
     useEffect(() => () => {
         if (!evidencePreview) return
-        const images = evidencePreview.before.concat(evidencePreview.after)
+        const images = evidencePreview.before
+            .concat(evidencePreview.after, evidencePreview.other)
         images.forEach(({ url }) => URL.revokeObjectURL(url))
     }, [evidencePreview])
 
@@ -228,24 +229,30 @@ export const Reports = () => {
 
         setLoadingEvidenceObservationId(String(observationId))
         setReportFeedback({ message: "", isError: false })
-        const previewImages = { before: [], after: [] }
+        const previewImages = { before: [], after: [], other: [] }
         try {
-            const response = await getRequest(ENDPOINTS.OBSERVATION(observationId))
-            const details = response?.data ?? response
-            const attachments = Array.isArray(details?.attachments) ? details.attachments : []
-            const evidenceImages = attachments.filter((attachment) => {
-                const fileType = String(attachment.file_type || "").toUpperCase()
-                const evidenceType = String(attachment.evidence_type || "").toUpperCase()
-                return fileType === "IMAGE" && ["PRE", "POST"].includes(evidenceType)
-            })
+            const attachments = Array.isArray(observation.attachments) ? observation.attachments : []
 
-            for (const attachment of evidenceImages) {
+            for (const attachment of attachments) {
                 const blob = await getObservationEvidenceBlob(observationId, attachment)
-                const evidenceType = String(attachment.evidence_type).toUpperCase()
-                const name = String(attachment.file_path || "").split(/[\\/]/).pop()
-                previewImages[evidenceType === "PRE" ? "before" : "after"].push({
+                const evidenceType = String(attachment.evidence_type || "").toUpperCase()
+                const section = evidenceType === "PRE"
+                    ? "before"
+                    : evidenceType === "POST"
+                        ? "after"
+                        : "other"
+                const fileUrl = String(attachment.file_url || "")
+                const name = String(pick(attachment, ["file_name", "filename", "name"]))
+                    || fileUrl.split(/[?#]/)[0].split(/[\\/]/).pop()
+                    || `Observation ${observationId} image`
+                previewImages[section].push({
                     url: URL.createObjectURL(blob),
-                    name: name || `Observation ${observationId} image`,
+                    name,
+                    label: evidenceType === "PRE"
+                        ? "Before"
+                        : evidenceType === "POST"
+                            ? "After"
+                            : "Evidence",
                 })
             }
 
@@ -474,6 +481,7 @@ export const Reports = () => {
                                 {[
                                     ["Before", evidencePreview.before],
                                     ["After", evidencePreview.after],
+                                    ...(evidencePreview.other.length ? [["Evidence", evidencePreview.other]] : []),
                                 ].map(([label, images]) => (
                                     <section className="form-group" key={label}>
                                         <h3>{label}</h3>
@@ -481,7 +489,7 @@ export const Reports = () => {
                                             <figure key={image.url}>
                                                 <img
                                                     src={image.url}
-                                                    alt={`${label} evidence: ${image.name}`}
+                                                    alt={`${image.label || label} evidence: ${image.name}`}
                                                     style={{
                                                         display: "block",
                                                         maxWidth: "100%",
