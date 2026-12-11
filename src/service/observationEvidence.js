@@ -10,6 +10,15 @@ const pick = (object, keys) => {
     return ''
 }
 
+const getFileEndpoint = (fileUrl) => {
+    try {
+        const parsedUrl = new URL(fileUrl, API_HOST)
+        return `${parsedUrl.pathname}${parsedUrl.search}`
+    } catch {
+        return String(fileUrl).replace(/\\/g, '/')
+    }
+}
+
 const fetchBlob = async (endpoint) => {
     const url = getApiUrl(endpoint)
     if (new URL(url, API_HOST).origin === new URL(API_HOST).origin) {
@@ -45,16 +54,28 @@ export const getObservationEvidenceBlob = async (observationId, attachment) => {
 
     const fileType = String(pick(attachment, ['file_type', 'fileType', 'mime_type', 'mimeType'])).toUpperCase()
     if (fileType !== 'VIDEO' && !fileType.startsWith('VIDEO/')) {
-        const fileUrl = pick(attachment, ['file_url', 'fileUrl', 'download_url', 'downloadUrl', 'url'])
+        const fileUrl = pick(attachment, [
+            'file_url',
+            'fileUrl',
+            'download_url',
+            'downloadUrl',
+            'url',
+            'file_path',
+            'filePath',
+        ])
         const endpoints = [
-            fileUrl ? String(fileUrl) : '',
             ENDPOINTS.OBSERVATION_ATTACHMENT(observationId, attachmentId),
-        ].filter((endpoint, index, list) => endpoint && list.indexOf(endpoint) === index)
+            fileUrl ? getFileEndpoint(String(fileUrl)) : '',
+            fileUrl ? String(fileUrl) : '',
+        ]
+            .filter(Boolean)
+            .map(getApiUrl)
+            .filter((endpoint, index, list) => list.indexOf(endpoint) === index)
         const errors = []
 
         for (const endpoint of endpoints) {
             try {
-                return ensureMediaBlob(await getImageRequest(endpoint, {}, 'blob'))
+                return ensureMediaBlob(await fetchBlob(endpoint))
             } catch (error) {
                 errors.push(error.message)
             }

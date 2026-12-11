@@ -5,6 +5,8 @@ import { AppAlert } from '../appAlert'
 import { ENDPOINTS } from '../config/apiConfig'
 import { getRequest } from '../service/apiService'
 import { getObservationEvidenceBlob } from '../service/observationEvidence'
+import { getSavedRejectionReview } from '../service/rejectionReview'
+import { getReporterName, resolveReporterNames } from '../service/reporter'
 
 const pick = (object, keys, fallback = '') => {
     for (const key of keys) {
@@ -34,6 +36,101 @@ const formatDateTime = (value) => {
 
 const getFileName = (path) => path ? String(path).split(/[\\/]/).pop() : 'Evidence'
 
+const reviewKeys = [
+    'comments',
+    'comment',
+    'reason',
+    'rejection_reason',
+    'rejectionReason',
+    'rejection_comments',
+    'rejectionComments',
+    'rejection_review',
+    'rejectionReview',
+    'rejection_review_text',
+    'rejectionReviewText',
+    'review',
+    'review_text',
+    'reviewText',
+    'review_comments',
+    'reviewComments',
+    'safety_officer_review',
+    'safetyOfficerReview',
+    'safety_officer_comments',
+    'safetyOfficerComments',
+    'reviewer_comments',
+    'reviewerComments',
+    'decision_comments',
+    'decisionComments',
+    'decision_reason',
+    'decisionReason',
+    'text',
+    'message',
+    'content',
+    'value',
+]
+
+const getReviewText = (value) => {
+    if (typeof value === 'string' || typeof value === 'number') return value
+    if (!value || typeof value !== 'object') return ''
+    const text = pick(value, reviewKeys)
+    return typeof text === 'object' ? getReviewText(text) : text
+}
+
+const getRejectionReview = (observation) => {
+    const directReview = getReviewText(pick(observation, [
+        'rejection_reason',
+        'rejectionReason',
+        'rejection_comments',
+        'rejectionComments',
+        'rejection_review',
+        'rejectionReview',
+        'rejection_review_text',
+        'rejectionReviewText',
+        'reason',
+        'review_comments',
+        'reviewComments',
+        'review_text',
+        'reviewText',
+        'safety_officer_review',
+        'safetyOfficerReview',
+        'safety_officer_comments',
+        'safetyOfficerComments',
+        'reviewer_comments',
+        'reviewerComments',
+        'decision_comments',
+        'decisionComments',
+        'comments',
+        'review',
+    ]))
+    if (directReview) return directReview
+
+    const decisionReview = getReviewText(pick(observation, [
+        'decision',
+        'latest_decision',
+        'latestDecision',
+        'rejection',
+    ]))
+    if (decisionReview) return decisionReview
+
+    const history = pick(observation, [
+        'decision_history',
+        'decisionHistory',
+        'reviews',
+        'review_history',
+        'reviewHistory',
+        'decisions',
+    ], [])
+    if (!Array.isArray(history)) return ''
+
+    const latestRejectedDecision = [...history].reverse().find((entry) =>
+        String(pick(entry, ['decision', 'status', 'action'])).toUpperCase().includes('REJECT')
+        && getReviewText(entry)
+    )
+    if (latestRejectedDecision) return getReviewText(latestRejectedDecision)
+
+    return getReviewText([...history].reverse().find((entry) => getReviewText(entry)))
+}
+
 export const RejecedObservationDetails = () => {
     const navigate = useNavigate()
     const { id } = useParams()
@@ -50,7 +147,8 @@ export const RejecedObservationDetails = () => {
             setError('')
             try {
                 const response = await getRequest(ENDPOINTS.OBSERVATION(id))
-                if (!ignore) setObservation(getObservation(response))
+                const [resolvedObservation] = await resolveReporterNames([getObservation(response)])
+                if (!ignore) setObservation(resolvedObservation)
             } catch (requestError) {
                 console.error('Rejected observation could not be loaded:', requestError)
                 if (!ignore) setError('Could not load this observation. Please try again.')
@@ -98,11 +196,7 @@ export const RejecedObservationDetails = () => {
 
     const attachments = Array.isArray(observation?.attachments) ? observation.attachments : []
     const fieldSubmission = observation?.field_officer_submission ?? {}
-    const rejectionReason = pick(
-        observation,
-        ['rejection_reason', 'rejection_comments', 'decision_comments', 'comments'],
-        pick(observation?.decision, ['comments', 'reason'])
-    )
+    const rejectionReview = getRejectionReview(observation) || getSavedRejectionReview(id)
 
     return (
         <>
@@ -140,10 +234,6 @@ export const RejecedObservationDetails = () => {
                                 <input type="text" value={display(pick(observation, ['department_name', 'department']))} disabled readOnly />
                             </div>
                             <div className="form-group">
-                                <label>Area</label>
-                                <input type="text" value={display(pick(observation, ['area_name', 'area']))} disabled readOnly />
-                            </div>
-                            <div className="form-group">
                                 <label>Location</label>
                                 <input type="text" value={display(pick(observation, ['location_name', 'location']))} disabled readOnly />
                             </div>
@@ -153,7 +243,7 @@ export const RejecedObservationDetails = () => {
                             </div>
                             <div className="form-group">
                                 <label>Reported By</label>
-                                <input type="text" value={display(pick(observation, ['reported_by', 'reported_by_name', 'employee_name', 'employee_id', 'created_by']))} disabled readOnly />
+                                <input type="text" value={getReporterName(observation)} disabled readOnly />
                             </div>
                             <div className="form-group">
                                 <label>Description</label>
@@ -163,12 +253,10 @@ export const RejecedObservationDetails = () => {
                                 <label>Status</label>
                                 <input type="text" value={display(pick(observation, ['status', 'workflow_status'], 'Rejected')).replace(/_/g, ' ')} disabled readOnly />
                             </div>
-                            {rejectionReason && (
-                                <div className="form-group">
-                                    <label>Rejection Reason</label>
-                                    <textarea disabled readOnly value={display(rejectionReason)} />
-                                </div>
-                            )}
+                            <div className="form-group">
+                                <label>Safety Officer Review</label>
+                                <textarea disabled readOnly value={display(rejectionReview)} />
+                            </div>
                         </div>
                         <div className="form-group">
                             <label>Field Officer Remarks</label>

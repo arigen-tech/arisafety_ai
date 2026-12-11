@@ -3,6 +3,7 @@ import { TitleBar } from '../components/UI/TitleBar'
 import { MdRemoveRedEye } from 'react-icons/md'
 import { Link } from 'react-router-dom'
 import { getRequest } from "../service/apiService" // path apne project ke hisaab se check karo
+import { getReporterName, resolveReporterNames } from "../service/reporter"
 import { useTranslatedApiValues } from '../hooks/useTranslatedApiValues'
 import { ENDPOINTS } from "../config/apiConfig"
 
@@ -35,7 +36,7 @@ const titleCase = (value) => String(value || 'Rejected')
 const getRejectedDisplayValues = (row) => [
     String(pick(row, ['plant_name', 'plantName', 'plant'])),
     String(pick(row, ['risk_level', 'riskLevel', 'risk'])),
-    String(pick(row, ['reported_by', 'reportedBy', 'employee_name', 'employeeName'])),
+    getReporterName(row),
     titleCase(pick(row, ['status'], 'Rejected')),
 ]
 
@@ -49,7 +50,7 @@ export const Rejected = () => {
         const load = async () => {
             try {
                 const data = await getRequest(ENDPOINTS.REJECTED_OBSERVATIONS)
-                setRows(toArray(data))
+                setRows(await resolveReporterNames(toArray(data)))
             } catch (err) {
                 console.error(err)
                 setError(err.message || 'Rejected observations load nahi ho paye')

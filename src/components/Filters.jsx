@@ -29,13 +29,6 @@ export const Filters = () => {
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Area</label>
-                    <select>
-                        <option value="">All</option>
-                        <option value="0"></option>
-                    </select>
-                </div>
-                <div class="form-group">
                     <label>Observation Type</label>
                     <select>
                         <option value="">All</option>

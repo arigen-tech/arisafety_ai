@@ -28,7 +28,17 @@ const getTodayDate = () => {
     return date.toISOString().slice(0, 10)
 }
 
-const getFileName = (filePath) => String(filePath || "").split(/[\\/]/).pop() || "Evidence image"
+const getFileName = (attachment) => {
+    const name = pick(attachment, ["file_name", "fileName", "filename", "name"])
+    if (name) return String(name)
+    const filePath = pick(attachment, ["file_path", "filePath", "file_url", "fileUrl"])
+    return String(filePath || "").split(/[?#]/)[0].split(/[\\/]/).pop() || "Evidence"
+}
+
+const isVideoAttachment = (attachment) => {
+    const fileType = String(pick(attachment, ["file_type", "fileType", "mime_type", "mimeType"])).toUpperCase()
+    return fileType === "VIDEO" || fileType.startsWith("VIDEO/")
+}
 
 export const AssignedObservationDetails = () => {
     const navigate = useNavigate();
@@ -65,7 +75,9 @@ export const AssignedObservationDetails = () => {
             setEvidenceError("")
             try {
                 const response = await getRequest(ENDPOINTS.OBSERVATION(observationId))
-                if (!ignore) setObservationDetails(response?.data ?? response)
+                if (!ignore) {
+                    setObservationDetails(response?.data?.observation ?? response?.observation ?? response?.data ?? response)
+                }
             } catch (error) {
                 console.error("Observation evidence metadata could not be loaded:", error)
                 if (!ignore) {
@@ -140,12 +152,6 @@ export const AssignedObservationDetails = () => {
     const attachments = Array.isArray(observationDetails?.attachments)
         ? observationDetails.attachments
         : []
-    const beforeAfterImages = attachments.filter((attachment) => {
-        const fileType = String(attachment.file_type || "").toUpperCase()
-        const evidenceType = String(attachment.evidence_type || "").toUpperCase()
-        return fileType === "IMAGE" && ["PRE", "POST"].includes(evidenceType)
-    })
-
     const openEvidence = async (attachment) => {
         const attachmentId = pick(attachment, ["attachment_id", "attachmentId", "id"])
         setPreviewingAttachmentId(String(attachmentId))
@@ -154,7 +160,8 @@ export const AssignedObservationDetails = () => {
             const blob = await getObservationEvidenceBlob(observationId, attachment)
             setPreview({
                 url: URL.createObjectURL(blob),
-                name: getFileName(attachment.file_path),
+                name: getFileName(attachment),
+                type: isVideoAttachment(attachment) ? "VIDEO" : "IMAGE",
             })
         } catch (error) {
             console.error("Observation evidence could not be opened:", error)
@@ -228,15 +235,16 @@ export const AssignedObservationDetails = () => {
                         <tbody>
                             {evidenceLoading ? (
                                 <tr><td colSpan={3} className="text-center">Loading evidence...</td></tr>
-                            ) : beforeAfterImages.length === 0 ? (
-                                <tr><td colSpan={3} className="text-center">No before/after images uploaded</td></tr>
-                            ) : beforeAfterImages.map((attachment, index) => {
+                            ) : attachments.length === 0 ? (
+                                <tr><td colSpan={3} className="text-center">No evidence uploaded</td></tr>
+                            ) : attachments.map((attachment, index) => {
                                 const evidenceType = String(attachment.evidence_type || "").toUpperCase()
                                 const attachmentId = pick(attachment, ["attachment_id", "attachmentId", "id"], index)
+                                const isVideo = isVideoAttachment(attachment)
                                 return (
                                     <tr key={attachmentId}>
-                                        <td>{evidenceType === "PRE" ? "Before Correction" : "After Correction"}</td>
-                                        <td>{getFileName(attachment.file_path)}</td>
+                                        <td>{evidenceType === "PRE" ? "Before Correction" : evidenceType === "POST" ? "After Correction" : "Evidence"}</td>
+                                        <td>{getFileName(attachment)}</td>
                                         <td className="text-center">
                                             <button
                                                 type="button"
@@ -244,7 +252,9 @@ export const AssignedObservationDetails = () => {
                                                 disabled={Boolean(previewingAttachmentId)}
                                                 onClick={() => openEvidence(attachment)}
                                             >
-                                                {previewingAttachmentId === String(attachmentId) ? "Loading..." : "View"}
+                                                {previewingAttachmentId === String(attachmentId)
+                                                    ? "Loading..."
+                                                    : isVideo ? "Play" : "View"}
                                             </button>
                                         </td>
                                     </tr>
@@ -437,11 +447,20 @@ export const AssignedObservationDetails = () => {
                             <button type="button" title="Close" onClick={() => setPreview(null)}>Close</button>
                         </div>
                         <div className="modalBody">
-                            <img
-                                src={preview.url}
-                                alt={preview.name}
-                                style={{ display: "block", maxWidth: "100%", maxHeight: "70vh", objectFit: "contain" }}
-                            />
+                            {preview.type === "VIDEO" ? (
+                                <video
+                                    src={preview.url}
+                                    controls
+                                    autoPlay
+                                    style={{ display: "block", maxWidth: "100%", maxHeight: "70vh" }}
+                                />
+                            ) : (
+                                <img
+                                    src={preview.url}
+                                    alt={preview.name}
+                                    style={{ display: "block", maxWidth: "100%", maxHeight: "70vh", objectFit: "contain" }}
+                                />
+                            )}
                         </div>
                     </div>
                 </div>

@@ -57,11 +57,6 @@ export const AssignedObservation = () => {
                     </div>
 
                     <div className="form-group">
-                        <label>Area</label>
-                        <input type="text" placeholder="" value="Electrical Maintenance" disabled />
-                    </div>
-
-                    <div className="form-group">
                         <label>Location</label>
                         <input type="text" placeholder="" value="Panel Room - Line 2" disabled />
                     </div>

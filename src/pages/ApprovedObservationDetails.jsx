@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { TitleBar } from '../components/UI/TitleBar'
 import { getRequest } from '../service/apiService'
 import { getObservationEvidenceBlob } from '../service/observationEvidence'
+import { getReporterName, resolveReporterNames } from '../service/reporter'
 import { ENDPOINTS } from '../config/apiConfig'
 import { AppAlert } from '../appAlert'
 
@@ -51,7 +52,8 @@ export const ApprovedObservationDetails = () => {
             setError('')
             try {
                 const response = await getRequest(ENDPOINTS.OBSERVATION(id))
-                if (!ignore) setObservation(getObservation(response))
+                const [resolvedObservation] = await resolveReporterNames([getObservation(response)])
+                if (!ignore) setObservation(resolvedObservation)
             } catch (requestError) {
                 console.error('Approved observation could not be loaded:', requestError)
                 if (!ignore) setError('Could not load this observation. Please try again.')
@@ -193,10 +195,6 @@ export const ApprovedObservationDetails = () => {
                                 <input type="text" value={display(pick(observation, ['department_name', 'department']))} disabled readOnly />
                             </div>
                             <div className="form-group">
-                                <label>Area</label>
-                                <input type="text" value={display(pick(observation, ['area_name', 'area']))} disabled readOnly />
-                            </div>
-                            <div className="form-group">
                                 <label>Location</label>
                                 <input type="text" value={display(pick(observation, ['location_name', 'location']))} disabled readOnly />
                             </div>
@@ -206,7 +204,7 @@ export const ApprovedObservationDetails = () => {
                             </div>
                             <div className="form-group">
                                 <label>Reported By</label>
-                                <input type="text" value={display(pick(observation, ['reported_by', 'reported_by_name', 'employee_name', 'employee_id', 'created_by']))} disabled readOnly />
+                                <input type="text" value={getReporterName(observation)} disabled readOnly />
                             </div>
                             <div className="form-group">
                                 <label>Description</label>
@@ -244,7 +242,7 @@ export const ApprovedObservationDetails = () => {
                         </div>
                         <button
                             type="button"
-                            className="btnView"
+                            className="btn btn-primary"
                             disabled={loadingBeforeAfter || (!beforeEvidence.length && !afterEvidence.length)}
                             onClick={openBeforeAfterEvidence}
                         >

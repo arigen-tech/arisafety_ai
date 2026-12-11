@@ -3,6 +3,8 @@ import { TitleBar } from '../components/UI/TitleBar'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { getRequest, postRequest, patchRequest } from '../service/apiService'
 import { getObservationEvidenceBlob } from '../service/observationEvidence'
+import { saveRejectionReview } from '../service/rejectionReview'
+import { getPersonName, getReporterId, getReporterName } from '../service/reporter'
 import { useTranslatedApiValues } from '../hooks/useTranslatedApiValues'
 import { ENDPOINTS } from '../config/apiConfig'
 import { AppAlert } from '../appAlert'
@@ -47,86 +49,6 @@ const pick = (obj, keys, fallback = '') => {
 
 // null / khali value ki jagah "-"
 const dash = (v) => (v === undefined || v === null || v === '' ? '-' : String(v))
-const getPersonName = (person) => {
-    if (typeof person === 'string') {
-        const name = person.trim()
-        return /^\d+$/.test(name) ? '' : name
-    }
-    if (!person || typeof person !== 'object') return ''
-
-    const name = pick(person, [
-        'name',
-        'full_name',
-        'fullName',
-        'employee_name',
-        'employeeName',
-        'employee_display_name',
-        'employeeDisplayName',
-        'user_name',
-        'username',
-        'display_name',
-        'displayName',
-    ])
-    if (name && !/^\d+$/.test(String(name).trim())) return String(name).trim()
-
-    const fullName = [pick(person, ['first_name', 'firstName']), pick(person, ['last_name', 'lastName'])]
-        .filter(Boolean)
-        .join(' ')
-    if (fullName) return fullName
-
-    return getPersonName(pick(person, ['user', 'employee', 'profile', 'details', 'reported_by_user', 'reportedByUser']))
-}
-const getReporterId = (observation) => {
-    const userId = pick(observation, [
-        'reported_by_user_id',
-        'reportedByUserId',
-        'user_id',
-        'userId',
-        'created_by_id',
-        'createdById',
-    ])
-    if (userId !== '') return userId
-
-    const reporter = pick(observation, ['reported_by', 'reportedBy'])
-    if (reporter && typeof reporter === 'object') {
-        const reporterUserId = pick(reporter, ['user_id', 'userId', 'id'])
-        if (reporterUserId !== '') return reporterUserId
-        const reporterId = pick(reporter, ['employee_id', 'employeeId'])
-        if (reporterId !== '') return reporterId
-    }
-    const reporterId = pick(observation, ['reported_by_id', 'reportedById', 'employee_id', 'employeeId'])
-    if (reporterId !== '') return reporterId
-    return /^\d+$/.test(String(reporter)) ? reporter : ''
-}
-const getReporterName = (observation) => {
-    const directName = pick(
-        observation,
-        ['reported_by_name', 'reportedByName', 'reported_by_full_name', 'reportedByFullName', 'employee_name', 'employeeName', 'created_by_name', 'createdByName']
-    )
-    const directReporterName = getPersonName(directName)
-    if (directReporterName && !/^\d+$/.test(directReporterName)) return directReporterName
-
-    const reporter = pick(observation, ['reported_by', 'reportedBy'])
-    const reporterName = getPersonName(reporter)
-    if (reporterName && !/^\d+$/.test(reporterName)) return reporterName
-
-    const relatedPerson = pick(observation, [
-        'employee',
-        'reported_employee',
-        'reportedEmployee',
-        'reporter',
-        'created_by_user',
-        'createdByUser',
-        'created_by',
-        'createdBy',
-        'user',
-    ])
-    const relatedName = getPersonName(relatedPerson)
-    if (relatedName && !/^\d+$/.test(relatedName)) return relatedName
-
-    const reporterId = getReporterId(observation)
-    return reporterId ? `Employee #${reporterId}` : '-'
-}
 const getAssignedFieldOfficerId = (observation) => {
     const capa = observation?.capa_recommendation ?? observation?.capaRecommendation
     const fieldOfficer = observation?.field_officer
@@ -771,6 +693,10 @@ export const ObservationDetails = () => {
                 ?? response?.observation
                 ?? response?.data
                 ?? response
+            saveRejectionReview(
+                observationId,
+                decision === 'REJECTED' ? comments : ''
+            )
             setDetailObservation(decidedObservation)
             setFormReject(false)
             const rejected = decision === 'REJECTED'
